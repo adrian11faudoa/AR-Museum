@@ -1,0 +1,120 @@
+name: ar_museum
+description: AR Museum — Augmented Reality visitor experience app
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # ── AR ─────────────────────────────────────────────────────
+  ar_flutter_plugin: ^0.7.3        # ARCore (Android) + ARKit (iOS)
+  model_viewer_plus: ^1.7.0        # glTF/glb 3D model viewer
+
+  # ── State Management ───────────────────────────────────────
+  flutter_riverpod: ^2.5.1
+  riverpod_annotation: ^2.3.5
+
+  # ── Navigation ─────────────────────────────────────────────
+  go_router: ^13.2.0
+
+  # ── Networking ─────────────────────────────────────────────
+  dio: ^5.4.3
+  retrofit: ^4.1.0
+  pretty_dio_logger: ^1.4.0
+
+  # ── AWS / Auth ─────────────────────────────────────────────
+  amplify_flutter: ^2.2.0
+  amplify_auth_cognito: ^2.2.0
+  amplify_storage_s3: ^2.2.0
+
+  # ── Local Storage ──────────────────────────────────────────
+  hive_flutter: ^1.1.0
+  flutter_secure_storage: ^9.0.0
+  sqflite: ^2.3.3
+
+  # ── UI ─────────────────────────────────────────────────────
+  cached_network_image: ^3.3.1
+  shimmer: ^3.0.0
+  lottie: ^3.1.0
+  flutter_animate: ^4.5.0
+  google_fonts: ^6.2.1
+  flutter_svg: ^2.0.10+1
+  gap: ^3.0.1
+  badges: ^3.1.2
+
+  # ── Camera / ML ────────────────────────────────────────────
+  camera: ^0.11.0+1
+  tflite_flutter: ^0.10.4
+  image: ^4.2.0
+
+  # ── Maps / Navigation ──────────────────────────────────────
+  flutter_map: ^6.1.0
+  latlong2: ^0.9.1
+
+  # ── Media ──────────────────────────────────────────────────
+  just_audio: ^0.9.39
+  video_player: ^2.8.3
+  audioplayers: ^6.0.0
+
+  # ── Sensors / BLE ──────────────────────────────────────────
+  sensors_plus: ^4.1.1
+  flutter_blue_plus: ^1.32.4       # BLE beacon scanning
+
+  # ── Accessibility ──────────────────────────────────────────
+  flutter_tts: ^4.0.2
+  vibration: ^2.0.0
+
+  # ── Analytics ──────────────────────────────────────────────
+  firebase_analytics: ^10.10.0
+
+  # ── QR Scanner ─────────────────────────────────────────────
+  mobile_scanner: ^5.1.0
+
+  # ── Utilities ──────────────────────────────────────────────
+  intl: ^0.19.0
+  freezed_annotation: ^2.4.4
+  json_annotation: ^4.9.0
+  collection: ^1.18.0
+  path_provider: ^2.1.3
+  share_plus: ^9.0.0
+  url_launcher: ^6.3.0
+  connectivity_plus: ^6.0.3
+  permission_handler: ^11.3.1
+  package_info_plus: ^8.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  build_runner: ^2.4.9
+  riverpod_generator: ^2.4.0
+  freezed: ^2.5.2
+  json_serializable: ^6.8.0
+  retrofit_generator: ^8.1.0
+  hive_generator: ^2.0.1
+  mockito: ^5.4.4
+  mocktail: ^1.0.4
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/animations/
+    - assets/ar_models/
+    - assets/translations/
+    - assets/maps/
+
+  fonts:
+    - family: MuseumDisplay
+      fonts:
+        - asset: assets/fonts/MuseumDisplay-Regular.ttf
+        - asset: assets/fonts/MuseumDisplay-Bold.ttf
+          weight: 700

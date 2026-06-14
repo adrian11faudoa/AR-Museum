@@ -1,0 +1,30 @@
+# ============================================================
+# AR Museum — Production Terraform Variables
+# Copy to terraform.tfvars and fill in real values.
+# NEVER commit terraform.tfvars to source control.
+# ============================================================
+
+# AWS
+account_id  = "123456789012"
+aws_region  = "us-east-1"
+
+# Docker image tag to deploy (set by CI/CD pipeline)
+image_tag   = "sha-abc1234"
+
+# Domains (must have Route53 zone for base_domain)
+api_domain       = "api.armuseum.app"
+assets_domain    = "assets.armuseum.app"
+cms_domain       = "cms.armuseum.app"
+hosted_zone_name = "armuseum.app"
+
+# TLS — ACM certificate must be in us-east-1 for CloudFront
+acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+
+# Secrets — use a password manager to generate these
+# JWT secret: minimum 32 random characters
+jwt_secret        = "CHANGE_ME_use_openssl_rand_base64_48"
+# Redis auth token: minimum 16 characters, no @ or /
+redis_auth_token  = "CHANGE_ME_use_openssl_rand_hex_32"
+
+# Monitoring
+alarm_email = "ops@armuseum.app"

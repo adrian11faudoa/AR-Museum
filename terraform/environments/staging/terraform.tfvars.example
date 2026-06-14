@@ -1,0 +1,22 @@
+# ============================================================
+# AR Museum — Staging Terraform Variables
+# Copy to terraform.tfvars and fill in real values.
+# NEVER commit terraform.tfvars to source control.
+# ============================================================
+
+# AWS
+account_id  = "123456789012"
+aws_region  = "us-east-1"
+
+# Docker image tag (set by CI/CD on develop branch push)
+image_tag   = "latest"
+
+# Domains
+base_domain = "armuseum.app"
+
+# TLS
+acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+
+# Secrets
+jwt_secret       = "CHANGE_ME_staging_secret_min_32_chars"
+redis_auth_token = "CHANGE_ME_staging_redis_token"

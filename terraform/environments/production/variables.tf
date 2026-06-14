@@ -1,0 +1,12 @@
+variable "project"             { default = "ar-museum" }
+variable "aws_region"          { default = "us-east-1" }
+variable "account_id"          { description = "AWS Account ID" }
+variable "image_tag"           { default = "latest" }
+variable "acm_certificate_arn" { description = "ACM certificate ARN for HTTPS (us-east-1)" }
+variable "api_domain"          { description = "e.g. api.armuseum.app" }
+variable "assets_domain"       { description = "e.g. assets.armuseum.app" }
+variable "cms_domain"          { description = "e.g. cms.armuseum.app" }
+variable "hosted_zone_name"    { description = "Route53 zone e.g. armuseum.app" }
+variable "jwt_secret"          { sensitive = true }
+variable "redis_auth_token"    { sensitive = true }
+variable "alarm_email"         { description = "Email for CloudWatch alarm notifications" }

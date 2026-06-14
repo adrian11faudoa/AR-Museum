@@ -1,0 +1,338 @@
+# ============================================================
+# AR Museum — CI/CD Pipeline
+# Runs on: main (deploy to production), develop (staging)
+# ============================================================
+name: AR Museum CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+env:
+  AWS_REGION:        us-east-1
+  ECR_REPOSITORY:    ar-museum-api
+  ECS_CLUSTER:       ar-museum-production
+  ECS_SERVICE:       ar-museum-production-api
+  FLUTTER_VERSION:   3.22.0
+
+jobs:
+  # ── Backend: Test ─────────────────────────────────────────
+  backend-test:
+    name: NestJS Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER:     test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB:       ar_museum_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 10s
+
+    defaults:
+      run:
+        working-directory: nestjs-backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: nestjs-backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Run migrations on test DB
+        run: npm run migration:run
+        env:
+          DATABASE_URL: postgresql://test:test@localhost:5432/ar_museum_test
+          NODE_ENV:     test
+
+      - name: Unit & integration tests
+        run: npm run test:cov
+        env:
+          DATABASE_URL:          postgresql://test:test@localhost:5432/ar_museum_test
+          REDIS_HOST:            localhost
+          REDIS_PORT:            6379
+          JWT_SECRET:            test-secret-32-chars-minimum-len
+          COGNITO_USER_POOL_ID:  us-east-1_test
+          AWS_REGION:            us-east-1
+          NODE_ENV:              test
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          flags: backend
+          directory: nestjs-backend/coverage
+
+  # ── Flutter: Test ─────────────────────────────────────────
+  flutter-test:
+    name: Flutter Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter-app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Generate code
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run tests
+        run: flutter test --coverage
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          flags: flutter
+          file: flutter-app/coverage/lcov.info
+
+  # ── Security scan ─────────────────────────────────────────
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type:    fs
+          scan-ref:     nestjs-backend
+          format:       sarif
+          output:       trivy-results.sarif
+          severity:     CRITICAL,HIGH
+
+      - name: Upload Trivy results
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+
+  # ── Backend: Build & Push Docker image ───────────────────
+  backend-build:
+    name: Build & Push API Image
+    needs: [backend-test, security-scan]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    outputs:
+      image: ${{ steps.build-image.outputs.image }}
+      image-tag: ${{ steps.meta.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region:            ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}
+          tags: |
+            type=sha,prefix=sha-
+            type=ref,event=branch
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push
+        id: build-image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./nestjs-backend
+          push:    true
+          tags:    ${{ steps.meta.outputs.tags }}
+          labels:  ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to:   type=gha,mode=max
+          build-args: |
+            NODE_ENV=production
+          outputs: ${{ steps.meta.outputs.version }}
+
+  # ── Deploy to Staging ─────────────────────────────────────
+  deploy-staging:
+    name: Deploy to Staging
+    needs: backend-build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/develop'
+    environment: staging
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region:            ${{ env.AWS_REGION }}
+
+      - name: Update ECS service (staging)
+        run: |
+          aws ecs update-service \
+            --cluster ar-museum-staging \
+            --service ar-museum-staging-api \
+            --force-new-deployment \
+            --region $AWS_REGION
+
+      - name: Wait for deployment
+        run: |
+          aws ecs wait services-stable \
+            --cluster ar-museum-staging \
+            --services ar-museum-staging-api \
+            --region $AWS_REGION
+
+      - name: Run smoke tests
+        run: |
+          curl -f https://api-staging.armuseum.app/health || exit 1
+
+  # ── Deploy to Production ──────────────────────────────────
+  deploy-production:
+    name: Deploy to Production
+    needs: backend-build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    environment: production  # Requires manual approval gate in GitHub
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region:            ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        uses: aws-actions/amazon-ecr-login@v2
+        id: login-ecr
+
+      - name: Download task definition
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition ar-museum-production-api \
+            --query taskDefinition > task-definition.json
+
+      - name: Update task definition image
+        id: task-def
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name:  api
+          image:           ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ needs.backend-build.outputs.image-tag }}
+
+      - name: Deploy to ECS (blue/green via CodeDeploy)
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v1
+        with:
+          task-definition:       ${{ steps.task-def.outputs.task-definition }}
+          service:               ${{ env.ECS_SERVICE }}
+          cluster:               ${{ env.ECS_CLUSTER }}
+          wait-for-service-stability: true
+          codedeploy-appspec:    appspec.yml
+
+      - name: Invalidate CloudFront cache
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }} \
+            --paths "/api/*"
+
+  # ── Flutter: Build mobile apps ────────────────────────────
+  flutter-build:
+    name: Build Flutter Apps
+    needs: flutter-test
+    runs-on: ${{ matrix.os }}
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: android
+          - os: macos-latest
+            target: ios
+
+    defaults:
+      run:
+        working-directory: flutter-app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Generate code
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Build Android AAB
+        if: matrix.target == 'android'
+        run: |
+          flutter build appbundle --release \
+            --dart-define=API_BASE_URL=${{ secrets.API_BASE_URL }} \
+            --dart-define=COGNITO_USER_POOL_ID=${{ secrets.COGNITO_USER_POOL_ID }} \
+            --dart-define=COGNITO_CLIENT_ID=${{ secrets.COGNITO_CLIENT_ID }}
+
+      - name: Build iOS IPA
+        if: matrix.target == 'ios'
+        run: |
+          flutter build ipa --release --no-codesign \
+            --dart-define=API_BASE_URL=${{ secrets.API_BASE_URL }} \
+            --dart-define=COGNITO_USER_POOL_ID=${{ secrets.COGNITO_USER_POOL_ID }} \
+            --dart-define=COGNITO_CLIENT_ID=${{ secrets.COGNITO_CLIENT_ID }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name:           flutter-${{ matrix.target }}-build
+          path:           |
+            flutter-app/build/app/outputs/bundle/release/*.aab
+            flutter-app/build/ios/ipa/*.ipa
+          retention-days: 7
